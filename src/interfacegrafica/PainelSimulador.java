@@ -9,6 +9,7 @@ import javax.swing.table.DefaultTableModel;
 import java.awt.*;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
@@ -23,6 +24,9 @@ public final class PainelSimulador extends JPanel {
     private final JLabel proximaInstrucao = new JLabel(" ");
     private final JLabel condicao = new JLabel(" ");
     private final JTextField enderecoMemoria = new JTextField("000000", 8);
+    private final JTextField enderecoCarga = new JTextField("000000", 8);
+    private final JComboBox<IntegradorPrograma.Relocacao> relocacao = new JComboBox<>(IntegradorPrograma.Relocacao.values());
+    private List<IntegradorPrograma.Fonte> fontesModulares = List.of();
     private final JButton botaoPasso = new JButton("Passo");
     private final JButton botaoExecutar = new JButton("Executar");
     private final Timer temporizadorExecucao = new Timer(10, evento -> executarLote());
@@ -50,26 +54,39 @@ public final class PainelSimulador extends JPanel {
     }
 
     public PainelSimulador() {
+        this(true);
+    }
+
+    public PainelSimulador(boolean carregarExemplo) {
         super(new BorderLayout(8, 8));
         setBorder(BorderFactory.createEmptyBorder(10, 10, 10, 10));
         editor.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
 
         JButton abrir = new JButton("Abrir");
+        JButton abrirModulos = new JButton("Abrir módulos");
+        abrirModulos.setToolTipText("Selecione os arquivos .asm/.obj com Ctrl, ou um programa .rel já ligado");
         JButton carregar = new JButton("Carregar / reiniciar");
         JButton visualizar = new JButton("Visualizar");
         JPanel barraFerramentas = new JPanel(new FlowLayout(FlowLayout.LEFT));
         barraFerramentas.add(abrir);
+        barraFerramentas.add(abrirModulos);
         barraFerramentas.add(carregar);
         barraFerramentas.add(botaoPasso);
         barraFerramentas.add(botaoExecutar);
 
         JPanel cabecalho = new JPanel(new BorderLayout());
         cabecalho.add(barraFerramentas, BorderLayout.NORTH);
+        JPanel barraLigacao = new JPanel(new FlowLayout(FlowLayout.LEFT));
+        barraLigacao.add(new JLabel("Carga dos módulos (hex):"));
+        barraLigacao.add(enderecoCarga);
+        barraLigacao.add(new JLabel("Relocação:"));
+        barraLigacao.add(relocacao);
+        cabecalho.add(barraLigacao, BorderLayout.CENTER);
         cabecalho.add(estado, BorderLayout.SOUTH);
         add(cabecalho, BorderLayout.NORTH);
 
         JScrollPane painelFonte = new JScrollPane(editor);
-        painelFonte.setBorder(BorderFactory.createTitledBorder("Código de máquina"));
+        painelFonte.setBorder(BorderFactory.createTitledBorder("Fonte / módulos carregados"));
 
         JPanel painelEstado = new JPanel(new BorderLayout(5, 5));
         JScrollPane visaoRegistradores = criarTabelaComRolagem(modeloRegistradores);
@@ -95,7 +112,22 @@ public final class PainelSimulador extends JPanel {
         rodape.add(condicao);
         add(rodape, BorderLayout.SOUTH);
 
-        carregar.addActionListener(evento -> carregarFonte(editor.getText()));
+        carregar.addActionListener(evento -> {
+            if (fontesModulares.isEmpty()) carregarFonte(editor.getText());
+            else carregarModulos(fontesModulares);
+        });
+        abrirModulos.addActionListener(evento -> {
+            if (temporizadorExecucao.isRunning()) {
+                temporizadorExecucao.stop();
+                estado.setText("Pausado");
+            }
+            if (maquina != null) atualizar();
+            JFileChooser seletor = new JFileChooser();
+            seletor.setDialogTitle("Selecione os módulos do programa (Ctrl para selecionar vários)");
+            seletor.setMultiSelectionEnabled(true);
+            if (seletor.showOpenDialog(this) == JFileChooser.APPROVE_OPTION)
+                carregarArquivosModulares(java.util.Arrays.stream(seletor.getSelectedFiles()).map(java.io.File::toPath).toList());
+        });
         botaoPasso.addActionListener(evento -> executarPasso());
         botaoExecutar.addActionListener(evento -> {
             if (temporizadorExecucao.isRunning()) {
@@ -134,6 +166,11 @@ public final class PainelSimulador extends JPanel {
             }
         });
 
+        if (!carregarExemplo) {
+            botaoPasso.setEnabled(false);
+            botaoExecutar.setEnabled(false);
+            return;
+        }
         try {
             carregarFonte(lerExemploInicial());
         } catch (Exception erro) {
@@ -168,6 +205,9 @@ public final class PainelSimulador extends JPanel {
             maquina = maquinaCarregada;
             falhou = false;
             inicioMemoria = 0;
+            fontesModulares = List.of();
+            editor.setEditable(true);
+            editor.setToolTipText(null);
             editor.setText(fonte);
             editor.setCaretPosition(0);
             estado.setText(fonteAssembly
@@ -178,6 +218,49 @@ public final class PainelSimulador extends JPanel {
             estado.setText("Erro: " + erro.getMessage());
             if (maquina != null) atualizar();
         }
+    }
+
+    /** Mesmo fluxo usado pelo botão Abrir módulos; instala a CPU somente após validar tudo. */
+    public void carregarArquivosModulares(List<Path> arquivos) {
+        temporizadorExecucao.stop();
+        try {
+            int carga = CarregadorPrograma.endereco(enderecoCarga.getText().trim());
+            instalarModulos(IntegradorPrograma.carregarArquivos(arquivos, carga,
+                (IntegradorPrograma.Relocacao) relocacao.getSelectedItem()), carga);
+        } catch (Exception erro) { erroModular(erro); }
+    }
+
+    private void carregarModulos(List<IntegradorPrograma.Fonte> fontes) {
+        temporizadorExecucao.stop();
+        try {
+            int carga = CarregadorPrograma.endereco(enderecoCarga.getText().trim());
+            instalarModulos(IntegradorPrograma.carregar(fontes, carga,
+                (IntegradorPrograma.Relocacao) relocacao.getSelectedItem()), carga);
+        } catch (Exception erro) { erroModular(erro); }
+    }
+
+    private void instalarModulos(IntegradorPrograma.Resultado resultado, int carga) {
+        CPU novaMaquina = resultado.imagem().criarCPU();
+        imagem = resultado.imagem();
+        maquina = novaMaquina;
+        fontesModulares = resultado.fontes();
+        falhou = false;
+        inicioMemoria = carga;
+        StringBuilder visualizacao = new StringBuilder();
+        for (IntegradorPrograma.Fonte fonte : fontesModulares)
+            visualizacao.append("; --- ").append(fonte.arquivo().getFileName()).append(" ---\n").append(fonte.texto()).append("\n\n");
+        editor.setText(visualizacao.toString());
+        editor.setCaretPosition(0);
+        editor.setEditable(false);
+        editor.setToolTipText("Visualização dos módulos. Para alterar os fontes, edite os arquivos e use Abrir módulos novamente.");
+        estado.setText("Programa ligado e carregado em %06X; relocação %s".formatted(carga,
+            relocacao.getSelectedItem().toString().toLowerCase(Locale.ROOT)));
+        atualizar();
+    }
+
+    private void erroModular(Exception erro) {
+        estado.setText("Erro: " + erro.getMessage());
+        if (maquina != null) atualizar();
     }
 
     /** Verifica se a primeira linha de código tem um comando do carregador hex (ENTRY, STOP, CODE, WORD). */

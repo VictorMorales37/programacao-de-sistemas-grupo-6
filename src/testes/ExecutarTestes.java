@@ -16,6 +16,7 @@ public final class ExecutarTestes {
             TesteCarregador.class,
             TesteMontador.class,
             TesteProcessadorMacros.class,
+            TesteIntegracaoLigador.class,
     };
 
     public static void main(String[] args) {

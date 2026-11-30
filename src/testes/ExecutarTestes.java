@@ -14,6 +14,7 @@ public final class ExecutarTestes {
             TesteDecodificador.class,
             TesteCpuExecucao.class,
             TesteCarregador.class,
+            TesteCargaPrograma.class,
             TesteMontador.class,
             TesteProcessadorMacros.class,
             TesteIntegracaoLigador.class,

@@ -63,6 +63,7 @@ public final class PainelSimulador extends JPanel {
         editor.setFont(new Font(Font.MONOSPACED, Font.PLAIN, 13));
 
         JButton abrir = new JButton("Abrir");
+        abrir.setToolTipText("Abra um fonte .asm, um programa absoluto .abs/.sic ou um programa relocável .rel");
         JButton abrirModulos = new JButton("Abrir módulos");
         abrirModulos.setToolTipText("Selecione os arquivos .asm/.obj com Ctrl, ou um programa .rel já ligado");
         JButton carregar = new JButton("Carregar / reiniciar");
@@ -147,11 +148,7 @@ public final class PainelSimulador extends JPanel {
             }
             JFileChooser seletor = new JFileChooser();
             if (seletor.showOpenDialog(this) == JFileChooser.APPROVE_OPTION) {
-                try {
-                    carregarFonte(Files.readString(seletor.getSelectedFile().toPath()));
-                } catch (Exception erro) {
-                    estado.setText("Erro: " + erro.getMessage());
-                }
+                carregarArquivo(seletor.getSelectedFile().toPath());
             }
         });
 
@@ -192,6 +189,21 @@ public final class PainelSimulador extends JPanel {
                 + java.nio.file.Path.of("").toAbsolutePath());
     }
 
+    /** Entrada do botão Abrir; programas já ligados não passam pelo montador. */
+    public void carregarArquivo(Path arquivo) {
+        temporizadorExecucao.stop();
+        try {
+            String texto = Files.readString(arquivo, StandardCharsets.UTF_8);
+            String nome = arquivo.getFileName().toString().toLowerCase(Locale.ROOT);
+            if (nome.endsWith(".rel") || nome.endsWith(".obj")
+                || primeiraLinhaCodigo(texto).matches("(?i)[HP]\\s+.*")) {
+                carregarModulos(List.of(new IntegradorPrograma.Fonte(arquivo.toAbsolutePath().normalize(), texto)));
+            } else {
+                carregarFonte(texto);
+            }
+        } catch (Exception erro) { erroModular(erro); }
+    }
+
     public void carregarFonte(String fonte) {
         temporizadorExecucao.stop();
         try {
@@ -224,6 +236,11 @@ public final class PainelSimulador extends JPanel {
     public void carregarArquivosModulares(List<Path> arquivos) {
         temporizadorExecucao.stop();
         try {
+            // Um executável absoluto usa seus próprios endereços, independentemente da base do formulário.
+            if (arquivos.size() == 1) {
+                String texto = Files.readString(arquivos.get(0), StandardCharsets.UTF_8);
+                if (ehComandoCarregador(texto)) { carregarFonte(texto); return; }
+            }
             int carga = CarregadorPrograma.endereco(enderecoCarga.getText().trim());
             instalarModulos(IntegradorPrograma.carregarArquivos(arquivos, carga,
                 (IntegradorPrograma.Relocacao) relocacao.getSelectedItem()), carga);
@@ -253,9 +270,19 @@ public final class PainelSimulador extends JPanel {
         editor.setCaretPosition(0);
         editor.setEditable(false);
         editor.setToolTipText("Visualização dos módulos. Para alterar os fontes, edite os arquivos e use Abrir módulos novamente.");
-        estado.setText("Programa ligado e carregado em %06X; relocação %s".formatted(carga,
-            relocacao.getSelectedItem().toString().toLowerCase(Locale.ROOT)));
+        boolean jaLigado = fontesModulares.size() == 1
+            && primeiraLinhaCodigo(fontesModulares.get(0).texto()).matches("(?i)P\\s+.*");
+        estado.setText(jaLigado
+            ? "Programa relocável carregado em %06X; relocação na carga".formatted(carga)
+            : "Programa ligado e carregado em %06X; relocação %s".formatted(carga,
+                relocacao.getSelectedItem().toString().toLowerCase(Locale.ROOT)));
         atualizar();
+    }
+
+    private static String primeiraLinhaCodigo(String fonte) {
+        return fonte.replace("\uFEFF", "").lines()
+            .map(linha -> linha.split(";", 2)[0].trim()).filter(linha -> !linha.isEmpty())
+            .findFirst().orElse("");
     }
 
     private void erroModular(Exception erro) {

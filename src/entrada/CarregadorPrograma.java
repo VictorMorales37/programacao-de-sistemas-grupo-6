@@ -2,10 +2,19 @@ package entrada;
 
 import cpu.CPU;
 import memoria.Memoria;
+import java.io.IOException;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.*;
 
 /** Carrega código de máquina e palavras de dados; não traduz linguagem assembly. */
 public final class CarregadorPrograma {
+    /** Carga absoluta: os endereços do arquivo já são definitivos. */
+    public ImagemPrograma carregarArquivo(Path arquivo) throws IOException {
+        return analisar(Files.readString(arquivo, StandardCharsets.UTF_8));
+    }
+
     public ImagemPrograma analisar(String fonte) {
         int enderecoEntrada = -1;
         int enderecoParada = -1;

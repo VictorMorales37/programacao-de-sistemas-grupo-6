@@ -34,23 +34,26 @@ public final class IntegradorPrograma {
         fontes = List.copyOf(fontes);
         Objects.requireNonNull(relocacao, "Momento da relocação");
         if (fontes.isEmpty()) throw new IllegalArgumentException("Selecione ao menos um módulo");
-        ProgramaLigado programa;
-        if (fontes.size() == 1 && tipo(fontes.get(0)).equals("P")) {
-            programa = FormatoObjeto.lerRelocavel(fontes.get(0).texto());
-        } else {
-            List<ModuloObjeto> modulos = new ArrayList<>();
-            for (Fonte fonte : fontes) {
-                try {
-                    String tipo = tipo(fonte);
-                    if (tipo.equals("P")) throw new IllegalArgumentException("Abra o programa .rel sozinho; ele já contém os módulos ligados");
-                    modulos.add(tipo.equals("H") ? FormatoObjeto.lerModulo(fonte.texto())
-                        : MontadorModular.montar(nomeModulo(fonte), fonte.texto()));
-                } catch (IllegalArgumentException erro) {
-                    throw new IllegalArgumentException(fonte.arquivo().getFileName() + ": " + erro.getMessage(), erro);
-                }
-            }
-            programa = Ligador.ligar(modulos);
+        // Programas prontos passam diretamente ao carregador, sem nova ligação.
+        if (fontes.size() == 1 && tipo(fontes.get(0)).equals("ABS")) {
+            return new Resultado(new CarregadorPrograma().analisar(fontes.get(0).texto()), fontes);
         }
+        if (fontes.size() == 1 && tipo(fontes.get(0)).equals("P")) {
+            return new Resultado(new CarregadorRelocador().analisar(fontes.get(0).texto(), enderecoCarga), fontes);
+        }
+        List<ModuloObjeto> modulos = new ArrayList<>();
+        for (Fonte fonte : fontes) {
+            try {
+                String tipo = tipo(fonte);
+                if (tipo.equals("P")) throw new IllegalArgumentException("Abra o programa .rel sozinho; ele já contém os módulos ligados");
+                if (tipo.equals("ABS")) throw new IllegalArgumentException("Abra o programa absoluto sozinho; seus endereços já estão definidos");
+                modulos.add(tipo.equals("H") ? FormatoObjeto.lerModulo(fonte.texto())
+                    : MontadorModular.montar(nomeModulo(fonte), fonte.texto()));
+            } catch (IllegalArgumentException erro) {
+                throw new IllegalArgumentException(fonte.arquivo().getFileName() + ": " + erro.getMessage(), erro);
+            }
+        }
+        ProgramaLigado programa = Ligador.ligar(modulos);
         ImagemPrograma imagem = relocacao == Relocacao.NO_LIGADOR
             ? new CarregadorPrograma().analisar(programa.fonteAbsoluto(enderecoCarga))
             : new CarregadorRelocador().carregar(programa, enderecoCarga);
@@ -61,9 +64,11 @@ public final class IntegradorPrograma {
         String nome = fonte.arquivo().getFileName().toString().toLowerCase(Locale.ROOT);
         if (nome.endsWith(".rel")) return "P";
         if (nome.endsWith(".obj")) return "H";
+        if (nome.endsWith(".abs") || nome.endsWith(".sic")) return "ABS";
         for (String bruta : fonte.texto().replace("\uFEFF", "").split("\\R")) {
             String linha = bruta.split(";", 2)[0].trim();
             if (linha.isEmpty()) continue;
+            if (linha.matches("(?i)(ENTRY|STOP|CODE|WORD)(?:\\s+.*)?")) return "ABS";
             if (linha.matches("(?i)[HP]\\s+[0-9]+\\s+.*")) return linha.substring(0, 1).toUpperCase(Locale.ROOT);
             break;
         }

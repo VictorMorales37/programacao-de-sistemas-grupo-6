@@ -1,5 +1,16 @@
 # programacao-de-sistemas-grupo-6
 
+# Integrantes: 
+- Felipe Reichow Mareque
+- Victor Matheus Marques Morales
+- Arthur Ferreira Borges
+- João Pedro Alcalde
+- Jaques Vagner Soares Boeno Junior
+- Douglas da Silva Garcia
+- Fabrício Barbosa Viegas
+- Roberta Silva dos Santos
+
+
 # Simulador SIC/XE
 
 Projeto de um simulador SIC/XE, computador hipotético baseado na
